@@ -64,6 +64,7 @@ a { color: var(--color-primary); text-underline-offset: 3px; }
 .mono, code, time, .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--color-muted); }
 .small { font-size: var(--fs-small); }
+.fine { font-size: 12px; line-height: 1.5; }
 .strong { font-weight: 600; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

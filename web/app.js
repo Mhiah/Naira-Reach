@@ -807,8 +807,8 @@
             <div class="field"><label for="g-cngn">Naira per week (₦)</label><input class="input mono" id="g-cngn" name="cngnPerWeek" inputmode="numeric" value="300,000"></div>
             <div class="field"><label for="g-days">Lasts (days)</label><input class="input mono" id="g-days" name="days" inputmode="numeric" value="7"></div>
             <div class="wide stack">
-              <p class="small muted">It may only approve USD₮, swap on Textile FX, and send cNGN and gas money. Everything else is refused onchain. You sign this with your own key, ${onWhere}.</p>
-              <p class="small muted">Each new key is listed publicly in Altana's KeyStore, which charges a one-time fee of about <strong>10.2 CELO</strong> per key. Keep that much CELO in the wallet before you click.</p>
+              <p class="fine muted">It may only approve USD₮, swap on Textile FX, send cNGN and gas money, and announce the private payout. Everything else is refused onchain. You sign this with your own key, ${onWhere}.</p>
+              <p class="fine muted">Each new key is listed publicly in Altana's KeyStore, which charges a one-time fee of about <strong>10.2 CELO</strong> per key. Keep that much CELO in the wallet before you click.</p>
               <div><button class="btn btn-primary" type="submit" id="g-save" ${ready ? "" : "disabled"}>${icon("key")}Give the agent a key</button></div>
               ${ready ? "" : callout(w.hasKey ? 'Activate your wallet first, on the <a href="#/pay/overview">Overview</a>.' : 'Add your wallet key first. The <a href="#/pay/overview">Overview</a> shows how.', "neutral")}
             </div>
