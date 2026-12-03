@@ -110,7 +110,7 @@ async function sessionGrant(argv: string[]) {
     announcer: settings.announcer(),
   };
   console.log(`Granting the agent: up to ${limits.usdtPerWeek} USD₮ and ₦${fmt(limits.cngnPerWeek)} a week, for ${limits.days} days.`);
-  console.log("It may only approve USD₮, swap on Textile FX, and send cNGN and gas money. Everything else is refused on-chain.");
+  console.log("It may only approve USD₮, swap on Textile FX, send cNGN and gas money, and announce the private payout. Everything else is refused on-chain.");
   const session = await grantAgentSession(key, limits);
   console.log(`Granted. Expires ${new Date(session.expiry * 1000).toUTCString()}.`);
 }

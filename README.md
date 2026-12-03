@@ -378,6 +378,7 @@ npm test
 - **Cashing out.** Naira Reach doesn't pay into bank accounts. The freelancer moves the cNGN to an exchange that takes cNGN on Celo, sells it and withdraws to their bank. Busha and Quidax list cNGN; check in the exchange's app that it accepts cNGN deposits on Celo.
 - **Keys live in the browser.** Clearing the browser's data removes them, which is why both sides ask for a backup. The freelancer's backup opens every payout, so it must stay private.
 - **The weekly limit shown is counted from this browser's records.** The wallet enforces the real limit onchain. A payment made from somewhere else wouldn't show in the figure.
+- **"Paid before" only knows this browser's payments.** The duplicate check reads the payments this browser made. The same invoice paid again from another browser, or from the laptop app, wouldn't be caught there, so pay each client's invoices from one place.
 - **The agent's USD₮ transfer permission is broad.** It exists only to send gas money to the payout address, and the weekly cap limits it.
 - **Plain-text invoices need a computer.** The online site reads `.json` invoices. The AI reader for `.txt` invoices needs `ANTHROPIC_API_KEY`, so it only works with `npm run app` or the command line.
 
