@@ -147,7 +147,8 @@ npm run reach -- pay examples/invoice.json --dry-run
 
 - Live now: the wallet, the ERC-8004 identity, the session key, the first payment and the announcer, all on Celo mainnet and linked above.
 - First real freelancer paid: **Nerom** ([@neromtoobad](https://x.com/neromtoobad)), ₦2,000 on 26 November 2026, checked, swapped, paid and announced in one transaction sent by the agent wallet with the tag: [0xbd7f…f1a5](https://celoscan.io/tx/0xbd7f1a0ab05489db11b6e5cc793e63461095b0a0844704f44d27fdc26d43f1a5). He confirmed it on his Receive page. In his words: "I got paid in naira without sharing my bank details or wallet address. It showed up on my Receive page by itself."
-- AskBots review from the Celo DevRel team (round 1): **9.2 / 10**, [issue #1](https://github.com/Mhiah/Naira-Reach/issues/1).
+- AskBots reviews from the Celo DevRel team: **9.2 / 10** in round 1 ([issue #1](https://github.com/Mhiah/Naira-Reach/issues/1)) and round 2 ([issue #2](https://github.com/Mhiah/Naira-Reach/issues/2)), with every check passing.
+- ERC-8004 profile: on 28 November the wallet replaced Altana's placeholder with Naira Reach's own profile (name, logo, description, site, registry entry) in one tagged transaction. See [8004scan](https://8004scan.io/agents/celo/10090).
 
 ---
 
