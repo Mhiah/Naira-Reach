@@ -6,7 +6,8 @@ import { getBlock, getBlockNumber, getLogs } from "viem/actions";
 import { celo } from "viem/chains";
 import { ANNOUNCEMENT_EVENT, ANNOUNCEMENTS_FROM_BLOCK, ERC5564_ANNOUNCER } from "../announcer.ts";
 import { DECIMALS, EXPLORER_TX, TOKENS } from "../celo.ts";
-import { movePayout, payoutAccount, payoutBalances } from "../move.ts";
+import { movePayout, payoutAccount, payoutBalances, USDT_GAS_RESERVE, type PayoutToken } from "../move.ts";
+import { DEFAULT_SLIPPAGE_BPS, minimumOut, quoteNairaToUsdt, swapPayoutToUsdt } from "../swap.ts";
 import { generateMetaKeys, isMine, parseMetaAddress, SCHEME_ID, type MetaKeys, type StealthPayout } from "../stealth.ts";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex, hexToBytes } from "viem";
@@ -131,11 +132,54 @@ export async function scan(a: { rpcUrl: string; keys: MetaKeys; from?: string | 
 /** What a payout address holds now, in whole naira and USD₮. */
 export async function balances(rpcUrl: string, address: Address) {
   const b = await payoutBalances(client(rpcUrl), address);
-  return { cngn: Number(formatUnits(b.cngn, DECIMALS.CNGN)), cngnUnits: b.cngn.toString(), usdt: Number(formatUnits(b.usdt, DECIMALS.USDT)) };
+  const usdtMovable = b.usdt > USDT_GAS_RESERVE ? b.usdt - USDT_GAS_RESERVE : 0n;
+  return {
+    cngn: Number(formatUnits(b.cngn, DECIMALS.CNGN)),
+    cngnUnits: b.cngn.toString(),
+    usdt: Number(formatUnits(b.usdt, DECIMALS.USDT)),
+    usdtUnits: b.usdt.toString(),
+    /** USD₮ that can be moved out: all but the 0.02 kept for the fee. */
+    usdtMovableUnits: usdtMovable.toString(),
+  };
 }
 
-/** Send the payout address's cNGN to `to`: all of it, or `amount` (base units, as a string). */
-export async function move(a: { rpcUrl: string; keys: MetaKeys; payout: OpenedPayout; to: string; code?: string | null; amount?: string | null }) {
+/** What the Uniswap pool would give now for `amount` naira (cNGN base units, as a string). */
+export async function quoteSwap(a: { rpcUrl: string; amount: string; slippageBps?: number }) {
+  const cngnIn = BigInt(a.amount);
+  const out = await quoteNairaToUsdt(client(a.rpcUrl), cngnIn);
+  const min = minimumOut(out, a.slippageBps ?? DEFAULT_SLIPPAGE_BPS);
+  const usdt = Number(formatUnits(out, DECIMALS.USDT));
+  return {
+    usdt,
+    usdtUnits: out.toString(),
+    minUsdt: Number(formatUnits(min, DECIMALS.USDT)),
+    nairaPerUsdt: usdt > 0 ? Number(formatUnits(cngnIn, DECIMALS.CNGN)) / usdt : null,
+    slippagePct: (a.slippageBps ?? DEFAULT_SLIPPAGE_BPS) / 100,
+  };
+}
+
+/** Swap the payout address's cNGN to USD₮ on Uniswap: all of it, or `amount` (base units, as a string). The USD₮ stays at the payout address. */
+export async function swap(a: { rpcUrl: string; keys: MetaKeys; payout: OpenedPayout; code?: string | null; amount?: string | null }) {
+  const r = await swapPayoutToUsdt({
+    payout: { stealthAddress: a.payout.stealthAddress, ephemeralPublicKey: a.payout.ephemeralPublicKey, viewTag: a.payout.viewTag },
+    keys: a.keys,
+    reader: client(a.rpcUrl),
+    rpcUrl: a.rpcUrl,
+    code: a.code,
+    ...(a.amount ? { amount: BigInt(a.amount) } : {}),
+  });
+  return {
+    hash: r.hash,
+    approveHash: r.approveHash,
+    explorer: EXPLORER_TX(r.hash),
+    amountNgn: Number(formatUnits(r.cngnIn, DECIMALS.CNGN)),
+    usdtOut: Number(formatUnits(r.usdtOut, DECIMALS.USDT)),
+    minUsdt: Number(formatUnits(r.minUsdt, DECIMALS.USDT)),
+  };
+}
+
+/** Send the payout address's cNGN (or, with token "USDT", its USD₮) to `to`: all of it, or `amount` (base units, as a string). */
+export async function move(a: { rpcUrl: string; keys: MetaKeys; payout: OpenedPayout; to: string; code?: string | null; amount?: string | null; token?: PayoutToken }) {
   if (!isAddress(a.to.trim())) throw new Error("That is not a wallet address. It starts with 0x and has 42 characters.");
   const r = await movePayout({
     payout: { stealthAddress: a.payout.stealthAddress, ephemeralPublicKey: a.payout.ephemeralPublicKey, viewTag: a.payout.viewTag },
@@ -145,8 +189,16 @@ export async function move(a: { rpcUrl: string; keys: MetaKeys; payout: OpenedPa
     rpcUrl: a.rpcUrl,
     code: a.code,
     ...(a.amount ? { amount: BigInt(a.amount) } : {}),
+    ...(a.token ? { token: a.token } : {}),
   });
-  return { hash: r.hash, explorer: EXPLORER_TX(r.hash), amountNgn: Number(formatUnits(r.cngn, DECIMALS.CNGN)), to: r.to };
+  return {
+    hash: r.hash,
+    explorer: EXPLORER_TX(r.hash),
+    token: r.token,
+    amountNgn: Number(formatUnits(r.cngn, DECIMALS.CNGN)),
+    amountUsdt: r.token === "USDT" ? Number(formatUnits(r.amount, DECIMALS.USDT)) : 0,
+    to: r.to,
+  };
 }
 
-(globalThis as unknown as { NRReceive: unknown }).NRReceive = { newKeys, checkKeys, openReceipt, scan, balances, move, explorerTx: EXPLORER_TX };
+(globalThis as unknown as { NRReceive: unknown }).NRReceive = { newKeys, checkKeys, openReceipt, scan, balances, move, quoteSwap, swap, explorerTx: EXPLORER_TX };

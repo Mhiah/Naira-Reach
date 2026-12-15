@@ -911,6 +911,7 @@
   const live = {}; // stealth address -> { cngn, usdt } | { error }
   let picked = null;
   let showCashout = false;
+  let moveToken = "CNGN"; // what the Move card sends: the naira, or USD₮ from a swap
   let showWithdraw = false;
 
   // Taking USD₮ or CELO out of the client's own wallet. Signed with the client's key, never the agent's.
@@ -984,13 +985,23 @@
     const [w, f = ""] = t.split(".");
     return BigInt(w) * 1000000n + BigInt(f.padEnd(6, "0"));
   }
-  // Which payouts to move, and how much from each: biggest first, so it takes as few transactions as it can.
-  function planMove(ready, want) {
+  // USD₮ at a payout address that can be moved out (all but the 0.02 kept for the fee), in base units.
+  const usdtUnitsOf = (p) => {
+    const l = live[p.stealthAddress];
+    return l && !l.error && l.usdtMovableUnits ? BigInt(l.usdtMovableUnits) : 0n;
+  };
+  const fmtUsdt = (units) => {
+    const whole = units / 1000000n;
+    const frac = (units % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
+    return whole.toLocaleString("en-US") + (frac ? "." + frac : "");
+  };
+  // Which payouts to take from, and how much from each: biggest first, so it takes as few transactions as it can.
+  function planMove(ready, want, of = unitsOf) {
     const steps = [];
     let left = want;
-    for (const p of [...ready].sort((a, b) => (unitsOf(b) > unitsOf(a) ? 1 : unitsOf(b) < unitsOf(a) ? -1 : 0))) {
+    for (const p of [...ready].sort((a, b) => (of(b) > of(a) ? 1 : of(b) < of(a) ? -1 : 0))) {
       if (left <= 0n) break;
-      const has = unitsOf(p);
+      const has = of(p);
       steps.push({ p, units: has <= left ? has : left, all: has <= left });
       left -= has <= left ? has : left;
     }
@@ -1021,9 +1032,9 @@
       const l = live[p.stealthAddress];
       if (!l) return "checking";
       if (l.error) return "unknown";
-      return l.cngn > 0 ? "ready" : p.movedTx ? "moved" : "empty";
+      return l.cngn > 0 ? "ready" : p.swappedTx && usdtUnitsOf(p) > 0n ? "swapped" : p.movedTx ? "moved" : "empty";
     };
-    const label = { checking: "Checking…", unknown: "Couldn't check", ready: "Ready to move", moved: "Moved", empty: "Empty" };
+    const label = { checking: "Checking…", unknown: "Couldn't check", ready: "Ready to move", swapped: "Swapped to USD₮", moved: "Moved", empty: "Empty" };
     // Anyone can announce a payout with any amount, so show what is really at the address once it's checked.
     // A payout moved from this browser keeps the amount that was in it.
     const shownNgn = (p) => {
@@ -1033,6 +1044,8 @@
     const ready = list.filter((p) => state(p) === "ready");
     const readyNgn = ready.reduce((a, p) => a + live[p.stealthAddress].cngn, 0);
     const readyUnits = ready.reduce((a, p) => a + unitsOf(p), 0n);
+    const usdtUnits = list.reduce((a, p) => a + usdtUnitsOf(p), 0n);
+    const usdtReady = list.filter((p) => usdtUnitsOf(p) > 0n);
     const gas = (list.find((p) => p.gasMoneyUsdt) || {}).gasMoneyUsdt || 0.05;
     const prog = store.get("scan", {});
     const scanNote = scanning
@@ -1046,7 +1059,7 @@
     return `${head({ title: "Payouts", lede: "Payouts to your code show up here by themselves. Only your keys can recognise them.", actions })}
     ${cashout}
     <section class="grid-3" aria-label="Summary">
-      <article class="card stat"><span class="label">Ready to move</span><span class="figure">${ngn(readyNgn)}</span><span class="note">${badge(plural(ready.length, "payout", "payouts"))}</span></article>
+      <article class="card stat"><span class="label">Ready to move</span><span class="figure">${ngn(readyNgn)}</span><span class="note">${badge(plural(ready.length, "payout", "payouts"))}${usdtUnits > 0n ? `<span>and ${fmtUsdt(usdtUnits)} USD₮</span>` : ""}</span></article>
       <article class="card stat"><span class="label">Received in total</span><span class="figure">${ngn(list.reduce((a, p) => a + p.amountNgn, 0))}</span><span class="note">${plural(list.length, "payout", "payouts")}, each to its own address</span></article>
       <article class="card stat"><span class="label">Gas money included</span><span class="figure">${usdt(gas)}<span class="unit">USD₮</span></span><span class="note">per payout, so moving it costs you nothing</span></article>
     </section>
@@ -1059,22 +1072,31 @@
             <td><span class="strong mono">${esc(p.invoiceId)}</span><span class="sub">${label[state(p)]}${p.movedTx ? ` · <a href="${esc(R.explorerTx(p.movedTx))}" target="_blank" rel="noopener">last move</a>` : ""}</span></td>
             <td class="hide-sm"><time>${p.paidAt ? fmtDate(p.paidAt) : "–"}</time></td>
             <td class="hide-sm mono small">${esc(short(p.stealthAddress))}</td>
-            <td class="mono">${ngn(shownNgn(p))}</td>
+            <td class="mono">${state(p) === "swapped" ? `${fmtUsdt(usdtUnitsOf(p))} USD₮` : ngn(shownNgn(p))}</td>
           </tr>`).join("")}</tbody>
         </table></div>` : scanning ? loading("Looking for your payouts on Celo…") : empty("inbox", "<p>No payouts yet. When a client pays your code, it shows up here by itself.</p>")}
         <p class="small muted" style="margin-top:12px">Got a receipt file from a client? <button class="btn-link" type="button" id="open-receipt">Open it</button></p>
       </article>
-      <article class="card stack">
-        <div class="card-head" style="margin-bottom:0"><h2>Move naira</h2>${ready.length ? badge(`${ngn(readyNgn)} ready`) : ""}</div>
-        ${ready.length ? `
-          <div class="field"><label for="mv-amt">Amount in naira</label><div class="input-row"><input class="input mono" id="mv-amt" inputmode="decimal" autocomplete="off" placeholder="${esc(fmtNaira(readyUnits))}"><button class="btn btn-secondary btn-sm" type="button" id="mv-max">Max</button></div></div>
+      <div class="stack">
+      ${ready.length ? `<article class="card stack" aria-label="Swap naira to USD₮">
+        <div class="card-head" style="margin-bottom:0"><h2>Swap to USD₮</h2>${badge(`${ngn(readyNgn)} naira`)}</div>
+        <div class="field"><label for="sw-amt">Naira to swap</label><div class="input-row"><input class="input mono" id="sw-amt" inputmode="decimal" autocomplete="off" placeholder="${esc(fmtNaira(readyUnits))}"><button class="btn btn-secondary btn-sm" type="button" id="sw-max">Max</button></div></div>
+        <button class="btn btn-primary" type="button" id="swap">${icon("refresh")}Swap to USD₮</button>
+        <p class="fine muted">Swapped on Uniswap's USD₮/cNGN pool on Celo, at the pool's price. You see the price before anything is sent, and the swap refuses to go through if it would give you more than 1% less. The USD₮ stays in your payouts, ready to move below.</p>
+      </article>` : ""}
+      <article class="card stack" aria-label="Move">
+        <div class="card-head" style="margin-bottom:0"><h2>Move</h2>${moveToken === "CNGN" ? (ready.length ? badge(`${ngn(readyNgn)} ready`) : "") : usdtUnits > 0n ? badge(`${fmtUsdt(usdtUnits)} USD₮ ready`) : ""}</div>
+        <div class="mode" role="group" aria-label="What to move"><button type="button" id="mv-token-cngn" aria-current="${moveToken === "CNGN"}">Naira (cNGN)</button><button type="button" id="mv-token-usdt" aria-current="${moveToken === "USDT"}">USD₮</button></div>
+        ${(moveToken === "CNGN" ? ready.length : usdtReady.length) ? `
+          <div class="field"><label for="mv-amt">${moveToken === "CNGN" ? "Amount in naira" : "Amount in USD₮"}</label><div class="input-row"><input class="input mono" id="mv-amt" inputmode="decimal" autocomplete="off" placeholder="${esc(moveToken === "CNGN" ? fmtNaira(readyUnits) : fmtUsdt(usdtUnits))}"><button class="btn btn-secondary btn-sm" type="button" id="mv-max">Max</button></div></div>
           <div class="field"><label for="to">Send to</label><input class="input mono" id="to" autocomplete="off" spellcheck="false" placeholder="0x… wallet address"></div>
-          <button class="btn btn-primary" type="button" id="move">${icon("send")}Move naira</button>
-          <p class="small muted">Your wallet, or an exchange that takes cNGN on Celo. Each payout sits at its own address, so moving from more than one takes one transaction each. The fee comes from the USD₮ sent with each payout.</p>`
+          <button class="btn btn-primary" type="button" id="move">${icon("send")}${moveToken === "CNGN" ? "Move naira" : "Move USD₮"}</button>
+          <p class="small muted">${moveToken === "CNGN" ? "Your wallet, or an exchange that takes cNGN on Celo." : "Your wallet, or an exchange that takes USD₮ on Celo. 0.02 USD₮ stays at each payout address for the fee."} Each payout sits at its own address, so moving from more than one takes one transaction each. The fee comes from the USD₮ sent with each payout.</p>`
         : list.some((p) => state(p) === "checking") ? loading("Checking your payout addresses…")
         : list.some((p) => state(p) === "unknown") ? `<p class="muted">Couldn't reach Celo to check your payouts.</p><div><button class="btn btn-secondary btn-sm" type="button" id="recheck-live">Try again</button></div>`
-        : `<p class="muted">${list.length ? "Nothing left to move." : "Payouts you can move show up here."}</p>`}
+        : `<p class="muted">${moveToken === "USDT" ? (ready.length ? "No USD₮ yet. Swap some naira above first." : "No USD₮ to move.") : list.length ? "Nothing left to move." : "Payouts you can move show up here."}</p>`}
       </article>
+      </div>
     </section>`;
   }
 
@@ -1382,12 +1404,57 @@
         return render();
       case "scan-now":
         return scanPayouts(true);
+      case "mv-token-cngn":
+      case "mv-token-usdt":
+        moveToken = t.id === "mv-token-usdt" ? "USDT" : "CNGN";
+        return render();
       case "mv-max": {
         const list = store.get("payouts", []);
-        const total = list.reduce((a, p) => a + unitsOf(p), 0n);
         const input = view.querySelector("#mv-amt");
-        if (input) input.value = fmtNaira(total);
+        if (input) input.value = moveToken === "USDT" ? fmtUsdt(list.reduce((a, p) => a + usdtUnitsOf(p), 0n)) : fmtNaira(list.reduce((a, p) => a + unitsOf(p), 0n));
         return;
+      }
+      case "sw-max": {
+        const input = view.querySelector("#sw-amt");
+        if (input) input.value = fmtNaira(store.get("payouts", []).reduce((a, p) => a + unitsOf(p), 0n));
+        return;
+      }
+      case "swap": {
+        const want = nairaUnits(view.querySelector("#sw-amt").value);
+        const list = store.get("payouts", []);
+        const ready = list.filter((p) => unitsOf(p) > 0n);
+        const total = ready.reduce((a, p) => a + unitsOf(p), 0n);
+        if (want === null || want <= 0n) return toast("Enter how much naira to swap, or press Max.");
+        if (want > total) return toast(`You have ₦${fmtNaira(total)} to swap.`);
+        const steps = planMove(ready, want);
+        const n = steps.length;
+        let done = 0;
+        let got = 0;
+        return busy(t, "Getting a price…", async () => {
+          const q = await R.quoteSwap({ rpcUrl: RPC, amount: want.toString() });
+          if (!q.usdt) throw new Error("The pool gave no price for this amount. Nothing was sent.");
+          const rate = q.nairaPerUsdt ? `₦${q.nairaPerUsdt.toLocaleString("en-US", { maximumFractionDigits: 2 })} per USD₮` : "";
+          if (!window.confirm(`Swap ₦${fmtNaira(want)} for about ${usdt(q.usdt)} USD₮?\n\n${rate} on Uniswap's USD₮/cNGN pool. You get at least ${usdt(q.minUsdt)} USD₮, or nothing is swapped.\n\n${n > 1 ? `This takes ${n * 2} transactions, two for each payout address (allow, then swap).` : "This takes two transactions: allow, then swap."} The USD₮ stays in your payouts, ready to move.`)) return;
+          try {
+            for (const s of steps) {
+              if (t.isConnected) t.innerHTML = `<span class="spinner"></span>${n > 1 ? `Swapping ${done + 1} of ${n}…` : "Swapping… about 20 seconds"}`;
+              const r = await R.swap({ rpcUrl: RPC, keys: store.get("keys", null), payout: s.p, code: CFG.attributionCode, amount: s.all ? null : s.units.toString() });
+              s.p.swappedTx = r.hash;
+              store.set("payouts", list);
+              got += r.usdtOut;
+              done++;
+            }
+            moveToken = "USDT";
+            toast(`Swapped ₦${fmtNaira(want)} for ${usdt(got)} USD₮${n > 1 ? ` in ${n} swaps` : ""}`);
+          } catch (e) {
+            if (done) throw new Error(`Swapped ${done} of ${n}, then stopped: ${e.shortMessage || e.message}`);
+            throw e;
+          } finally {
+            for (const s of steps) delete live[s.p.stealthAddress];
+            render();
+            refreshLive(steps.map((s) => s.p));
+          }
+        }).catch(() => {});
       }
       case "recheck-live":
         for (const p of store.get("payouts", [])) if (live[p.stealthAddress] && live[p.stealthAddress].error) delete live[p.stealthAddress];
@@ -1395,33 +1462,36 @@
         render();
         return refreshLive(store.get("payouts", []).filter((p) => !live[p.stealthAddress]));
       case "move": {
+        const isUsdt = moveToken === "USDT";
+        const of = isUsdt ? usdtUnitsOf : unitsOf;
+        const fmt = isUsdt ? (u) => `${fmtUsdt(u)} USD₮` : (u) => `₦${fmtNaira(u)}`;
         const to = view.querySelector("#to").value.trim();
-        const want = nairaUnits(view.querySelector("#mv-amt").value);
+        const want = nairaUnits(view.querySelector("#mv-amt").value); // both tokens have 6 decimals
         const list = store.get("payouts", []);
-        const ready = list.filter((p) => unitsOf(p) > 0n);
-        const total = ready.reduce((a, p) => a + unitsOf(p), 0n);
-        if (want === null || want <= 0n) return toast("Enter how much naira to move, or press Max.");
-        if (want > total) return toast(`You have ₦${fmtNaira(total)} ready to move.`);
+        const ready = list.filter((p) => of(p) > 0n);
+        const total = ready.reduce((a, p) => a + of(p), 0n);
+        if (want === null || want <= 0n) return toast(`Enter how much ${isUsdt ? "USD₮" : "naira"} to move, or press Max.`);
+        if (want > total) return toast(`You have ${fmt(total)} ready to move.`);
         if (!/^0x[0-9a-fA-F]{40}$/.test(to)) return toast("Paste a wallet address: 0x and 40 more characters.");
-        const steps = planMove(ready, want);
+        const steps = planMove(ready, want, of);
         const n = steps.length;
-        if (!window.confirm(`Move ₦${fmtNaira(want)} to ${to.slice(0, 6)}…${to.slice(-4)}?${n > 1 ? `\n\nThis takes ${n} transactions, one for each payout address.` : ""}\n\nCheck the address: transfers can't be undone.`)) return;
+        if (!window.confirm(`Move ${fmt(want)} to ${to.slice(0, 6)}…${to.slice(-4)}?${n > 1 ? `\n\nThis takes ${n} transactions, one for each payout address.` : ""}\n\nCheck the address: transfers can't be undone.`)) return;
         let moved = 0n;
         let done = 0;
         return busy(t, n > 1 ? `Moving 1 of ${n}…` : "Moving… about 10 seconds", async () => {
           try {
             for (const s of steps) {
               if (t.isConnected && n > 1) t.innerHTML = `<span class="spinner"></span>Moving ${done + 1} of ${n}…`;
-              const r = await R.move({ rpcUrl: RPC, keys: store.get("keys", null), payout: s.p, to, code: CFG.attributionCode, amount: s.all ? null : s.units.toString() });
+              const r = await R.move({ rpcUrl: RPC, keys: store.get("keys", null), payout: s.p, to, code: CFG.attributionCode, amount: s.all ? null : s.units.toString(), token: moveToken });
               s.p.movedTx = r.hash;
               s.p.movedTo = r.to;
               store.set("payouts", list);
               moved += s.units;
               done++;
             }
-            toast(`Moved ₦${fmtNaira(moved)} to ${short(to)}${n > 1 ? ` in ${n} transactions` : ""}`);
+            toast(`Moved ${fmt(moved)} to ${short(to)}${n > 1 ? ` in ${n} transactions` : ""}`);
           } catch (e) {
-            if (done) throw new Error(`Moved ₦${fmtNaira(moved)}, then stopped: ${e.shortMessage || e.message}`);
+            if (done) throw new Error(`Moved ${fmt(moved)}, then stopped: ${e.shortMessage || e.message}`);
             throw e;
           } finally {
             for (const s of steps) delete live[s.p.stealthAddress];

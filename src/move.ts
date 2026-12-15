@@ -25,6 +25,11 @@ export async function payoutBalances(reader: Client, address: Address) {
   return { cngn, usdt };
 }
 
+/** USD₮ left at a payout address when moving its USD₮, so the next transaction's fee is covered. */
+export const USDT_GAS_RESERVE = 20_000n; // 0.02 USD₮
+
+export type PayoutToken = "CNGN" | "USDT";
+
 export async function movePayout(args: {
   payout: StealthPayout;
   keys: MetaKeys;
@@ -33,9 +38,11 @@ export async function movePayout(args: {
   rpcUrl: string;
   /** Attribution code to tag the transaction with, if known. */
   code?: string | null;
-  /** cNGN to move, in base units. Leave out to move everything in the payout address. */
+  /** Amount to move, in base units. Leave out to move everything (for USD₮, all but the fee reserve). */
   amount?: bigint;
-}): Promise<{ from: Address; to: Address; cngn: bigint; hash: Hex }> {
+  /** Which token to move: the naira (default) or the USD₮ from a swap. */
+  token?: PayoutToken;
+}): Promise<{ from: Address; to: Address; token: PayoutToken; amount: bigint; cngn: bigint; hash: Hex }> {
   const account = payoutAccount(args.payout, args.keys);
   const to = getAddress(args.to);
   if (to === account.address) throw new Error("That is the payout address itself. Send it to your own wallet or an exchange.");
@@ -45,22 +52,32 @@ export async function movePayout(args: {
   if (tokenContracts.includes(to)) {
     throw new Error("That is a token contract, not a wallet. Naira sent there would be lost. Paste your own wallet or your exchange's deposit address.");
   }
-  const { cngn } = await payoutBalances(args.reader, account.address);
-  if (cngn === 0n) throw new Error("Nothing to move: this payout address holds no cNGN.");
+  const token: PayoutToken = args.token ?? "CNGN";
+  const held = await payoutBalances(args.reader, account.address);
   if (args.amount !== undefined && args.amount <= 0n) throw new Error("The amount to move must be more than zero.");
-  if (args.amount !== undefined && args.amount > cngn) throw new Error("That is more naira than this payout address holds.");
-  const value = args.amount ?? cngn;
+  let value: bigint;
+  if (token === "CNGN") {
+    if (held.cngn === 0n) throw new Error("Nothing to move: this payout address holds no cNGN.");
+    if (args.amount !== undefined && args.amount > held.cngn) throw new Error("That is more naira than this payout address holds.");
+    value = args.amount ?? held.cngn;
+  } else {
+    // The fee is paid in USD₮ too, so a little always stays behind for it.
+    const movable = held.usdt > USDT_GAS_RESERVE ? held.usdt - USDT_GAS_RESERVE : 0n;
+    if (movable === 0n) throw new Error("Nothing to move: this payout address holds no more USD₮ than it needs for the fee.");
+    if (args.amount !== undefined && args.amount > movable) throw new Error("That is more USD₮ than this payout address can send. 0.02 USD₮ stays behind for the fee.");
+    value = args.amount ?? movable;
+  }
 
   const data = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, value] });
   const wallet = createClient({ account, chain: celo, transport: http(args.rpcUrl) });
   const hash = await sendTransaction(wallet, {
     account,
     chain: celo,
-    to: TOKENS.CNGN,
+    to: token === "CNGN" ? TOKENS.CNGN : TOKENS.USDT,
     data: args.code ? tagCalldata(data, args.code) : data,
     feeCurrency: USDT_FEE_CURRENCY,
   });
   const receipt = await waitForTransactionReceipt(args.reader, { hash, timeout: 180_000 });
   if (receipt.status !== "success") throw new Error(`The transfer failed on-chain: ${hash}`);
-  return { from: account.address, to, cngn: value, hash };
+  return { from: account.address, to, token, amount: value, cngn: token === "CNGN" ? value : 0n, hash };
 }

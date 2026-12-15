@@ -17,7 +17,7 @@ Built for **Agents Open for Business** (Loops House, on Celo), entering the **St
 <td align="center"><b>Agent identity</b><br><a href="https://8004scan.io/agents/celo/10090">ERC-8004 #10090</a></td>
 <td align="center"><b>Client wallet</b><br><a href="https://celoscan.io/address/0xB2441B175d620A3Fd5CDef28fA1c6957e6224431">0xB244…4431</a></td>
 <td align="center"><b>Agent's key</b><br><a href="https://explorer.altana.network/account/0xB2441B175d620A3Fd5CDef28fA1c6957e6224431">Altana explorer</a></td>
-<td align="center"><b>Tests</b><br><a href="#tests">211 passing</a></td>
+<td align="center"><b>Tests</b><br><a href="#tests">218 passing</a></td>
 </tr>
 </table>
 
@@ -93,7 +93,7 @@ Everything below is live on Celo mainnet (chain 42220) and can be checked on the
 | **Tagged payment from the agent wallet** | ₦2,000 (test invoice TEST-003), still signed by the agent's limited key as one atomic Altana intent, but **sent by the wallet itself** with the Loops House code as the last bytes of the transaction: [0xd540…7754](https://celoscan.io/tx/0xd54014be53c8034b73d4484f32096cb2b7870a8299c075836c99459dde4f7754). Its announcement went the same way: [0xa390…f96a](https://celoscan.io/tx/0xa390411fe01da15bc0b388d9b8a70a22ebc817a71ed43ef259e6674fd2eff96a). Loops House's own check now shows **"Tag seen on-chain"** for this entry |
 | **First real freelancer** | ₦2,000 to **Nerom** ([@neromtoobad](https://x.com/neromtoobad)) on 26 November 2026, for 1.39 USD₮. Checked, swapped, paid and announced in one transaction, signed by the agent's key and sent by the wallet with the Loops House code: [0xbd7f…f1a5](https://celoscan.io/tx/0xbd7f1a0ab05489db11b6e5cc793e63461095b0a0844704f44d27fdc26d43f1a5). He confirmed it arrived on his Receive page. In his words: "I got paid in naira without sharing my bank details or wallet address. It showed up on my Receive page by itself." |
 | **Attribution** | Every call inside a payment carries the Loops House code (ERC-8021), and so does the outer transaction now that the wallet sends it. The first payment (TEST-002) went through Altana's relayer, so it isn't counted; every payment since is |
-| **Tests** | 211 passing, no network needed. See [Tests](#tests) |
+| **Tests** | 218 passing, no network needed. See [Tests](#tests) |
 | **AskBots reviews** | Celo DevRel's AskBots: **9.2 / 10** in [round 1](https://github.com/Mhiah/Naira-Reach/issues/1) and [round 2](https://github.com/Mhiah/Naira-Reach/issues/2). Builds from a clean clone, tests pass offline, live demo up, Celo mainnet activity, ERC-8004 in the code |
 | **Live checks** | Textile's live preview gave a flat ₦1,442.52 per USD₮ from ₦1,000 to ₦20,000,000, with a 0.02% fee, answering in 0.3 to 1.1 seconds. A ₦150,000 quote didn't move at all over 66 seconds of sampling |
 
@@ -274,8 +274,9 @@ This side runs entirely in the freelancer's browser. No wallet or money is neede
 4. **Payouts arrive by themselves.** **Payouts** checks Celo's announcements every time it opens; **Check again** looks for new ones.
 
    <img src="web/guide/receive-4-payouts.webp" alt="A payout found on the Receive side" width="480">
-5. **Move naira.** Type an amount or press **Max**, paste your own wallet or an exchange's cNGN deposit address on Celo, then press **Move naira**. Each payout sits at its own address, so moving from several takes one transaction each, biggest first. The network fee comes out of the 0.05 USD₮ that arrived with each payout.
-6. **Cash out.** **How to cash out** on Payouts lists the steps: move the cNGN to an exchange that takes cNGN on Celo, sell it for naira, and withdraw to your bank.
+5. **Swap to USD₮ (optional).** To hold dollars instead of naira, type an amount in **Swap to USD₮** or press **Max**, then press **Swap to USD₮**. You see the price and the least you'll get before anything is sent, and the swap doesn't go through if the price moves more than 1% against you. It runs on Uniswap's USD₮/cNGN pool on Celo, because Textile only sells USD₮ or USDC on Celo, not cNGN. Each payout address takes two transactions (allow, then swap), paid from its 0.05 USD₮. The USD₮ stays in your payouts.
+6. **Move naira or USD₮.** Pick **Naira (cNGN)** or **USD₮**, type an amount or press **Max**, paste your own wallet or an exchange's deposit address on Celo, then press **Move**. Each payout sits at its own address, so moving from several takes one transaction each, biggest first. The network fee comes out of the USD₮ that arrived with each payout; when moving USD₮, 0.02 USD₮ stays at each address for that fee.
+7. **Cash out.** **How to cash out** on Payouts lists the steps: move the cNGN to an exchange that takes cNGN on Celo, sell it for naira, and withdraw to your bank.
 
 ### What setting up cost us
 
@@ -344,7 +345,7 @@ npm install
 npm test
 ```
 
-**211 tests in 16 files, all passing, with no network needed.** They cover:
+**218 tests in 17 files, all passing, with no network needed.** They cover:
 
 | Area | What is checked |
 |---|---|
@@ -354,6 +355,7 @@ npm test
 | Private addresses | Our ERC-5564 addresses match ScopeLift's reference library, 300 out of 300 |
 | Delivery | Announcements built correctly, the standard announcer address, and finding payouts from announcements, including junk logs and a busy RPC. A fake announcement claiming money that never arrived shows ₦0 |
 | Moving a payout | The freelancer's transaction signed against a simulated Celo node, decoded, and its signer recovered. Moving part of a payout, and refusing more than it holds. Refuses the zero address and token contracts |
+| Swapping a payout | The Uniswap quote and 1% minimum, the allow and swap sent from the payout address with gas in USD₮ and tagged, no allow when one is already in place, refusals for empty payouts and a pool with no price, and moving USD₮ while keeping 0.02 for the fee |
 | Attribution | Tags byte-identical to the official ERC-8021 encoder. The wallet sending its own Altana payment: the signed intent encoded exactly as Altana's relayer encodes it, sent from the wallet with the tag last, checked for free before sending |
 | Holds | Every check in [What it catches](#what-it-catches) |
 | Invoices | Redaction before the AI reader (emails, phones and account numbers however they're written, IBANs, wallet addresses), strict amounts (no booleans, hex or exponents), size limits |
@@ -470,7 +472,8 @@ Sources: the Textile FX address book, Celo's fee currency list, the Altana SDK, 
 | `src/selfsubmit.ts` | The wallet sending its own signed Altana payment, tagged, so Loops House counts it |
 | `src/stealth.ts` | Private payout addresses (ERC-5564 scheme 1) |
 | `src/announcer.ts` | ERC-5564 announcements and the standard announcer |
-| `src/move.ts` | Moving a payout, shared by the command line and the website |
+| `src/move.ts` | Moving a payout's cNGN or USD₮, shared by the command line and the website |
+| `src/swap.ts` | Swapping a payout's cNGN to USD₮ on Uniswap v3, from the payout address |
 | `test/keystate.test.ts` | The agent's key as Celo sees it, and plain words for payment failures |
 | `src/withdraw.ts` | The client taking USD₮ or CELO out of their own wallet |
 | `src/claim.ts` | The freelancer's claim from the command line |
